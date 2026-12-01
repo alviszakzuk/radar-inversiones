@@ -1,0 +1,40 @@
+name: Radar diario
+
+on:
+  schedule:
+    # 23:10 UTC = 20:10 Brasilia, de lunes a viernes (después del cierre de B3 y NYSE)
+    - cron: "10 23 * * 1-5"
+  workflow_dispatch:        # permite correrlo a mano desde la pestaña Actions
+
+permissions:
+  contents: write
+
+concurrency:
+  group: radar
+  cancel-in-progress: false
+
+jobs:
+  radar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+
+      - name: Correr radar
+        run: python radar.py
+
+      - name: Guardar resultados en el repositorio
+        run: |
+          git config user.name "radar-bot"
+          git config user.email "radar-bot@users.noreply.github.com"
+          git add docs data
+          git diff --cached --quiet && echo "Sin cambios" || git commit -m "Radar $(date -u +%Y-%m-%d)"
+          git push
