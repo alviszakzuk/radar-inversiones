@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Radar de inversiones</title>
+<style>
+:root{--bg:#f7f6f2;--card:#ffffff;--fg:#1c1c1a;--mut:#6c6a64;--line:#e3e0d8;--acc:#2f5f8a;--acc2:#8a6a2f;--neg:#9a3b2e;--pos:#2a6b3f;--al:#fbe9d8;--alfg:#7a3e10;--chip:#eef1f5}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#141518;--card:#1d1e22;--fg:#ebebe8;--mut:#9c9a94;--line:#2c2d32;--acc:#7aa7d4;--acc2:#d4b27a;--neg:#e27d6e;--pos:#7fcf9a;--al:#3a2a18;--alfg:#f0c08a;--chip:#26282e}}
+:root[data-theme=dark]{--bg:#141518;--card:#1d1e22;--fg:#ebebe8;--mut:#9c9a94;--line:#2c2d32;--acc:#7aa7d4;--acc2:#d4b27a;--neg:#e27d6e;--pos:#7fcf9a;--al:#3a2a18;--alfg:#f0c08a;--chip:#26282e}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 -apple-system,BlinkMacSystemFont,Inter,"Segoe UI",Roboto,sans-serif;padding:16px 16px 56px}
+main{max-width:1100px;margin:0 auto}
+h1{font-size:22px;margin:0}h2{font-size:17px;margin:28px 0 10px;display:flex;align-items:baseline;gap:8px}h2 small{color:var(--mut);font-weight:400;font-size:13px}
+.meta{color:var(--mut);font-size:13px;margin:4px 0 12px}
+.aviso{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--mut);font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:0}
+.card .t{font-size:13px;color:var(--mut)}.card .v{font-size:24px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums;margin:2px 0}
+.card .u{font-size:12px;color:var(--mut)}.card .r{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin-top:6px;font-variant-numeric:tabular-nums}
+.card .r b{color:var(--fg);font-weight:600}.pos{color:var(--pos)}.neg{color:var(--neg)}
+.spark{width:100%;height:44px;color:var(--acc);margin-top:6px;display:block}
+.bandafx{height:6px;background:var(--line);border-radius:3px;position:relative;margin-top:8px}.bandafx i{position:absolute;top:-3px;width:12px;height:12px;border-radius:50%;background:var(--acc);transform:translateX(-50%)}
+.bandalbl{display:flex;justify-content:space-between;font-size:11px;color:var(--mut);margin-top:3px}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:13px}
+th{text-align:left;color:var(--mut);font-weight:600;font-size:12px;padding:9px 8px;border-bottom:1px solid var(--line);white-space:nowrap;position:sticky;top:0;background:var(--card)}
+td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}tr:last-child td{border-bottom:0}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tk b{font-size:14px}.tk .nm{color:var(--mut);font-size:12px;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip{display:inline-block;background:var(--chip);border-radius:5px;padding:1px 7px;font-size:12px;margin:0 4px 4px 0}
+.chip.al{background:var(--al);color:var(--alfg)}.chip.susto{background:var(--al);color:var(--alfg)}.chip.rebote{background:#e3f1e7;color:#1f5a33}.chip.oferta{background:#e2ecf5;color:#1f4568}
+:root[data-theme=dark] .chip.rebote,:root:not([data-theme=light]) .chip.rebote{background:#1e3a27;color:#9fe0b4}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .chip.oferta{background:#1c3147;color:#a9cbec}}
+.wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:12px}
+.alertbox{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--acc2);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.alertbox h3{margin:0 0 6px;font-size:15px}.alertbox p{margin:4px 0;font-size:13px;color:var(--mut)}
+.vacio{color:var(--mut);font-size:14px;padding:6px 0}
+details{margin-top:6px}summary{cursor:pointer;color:var(--acc);font-size:14px;padding:6px 0}
+.minispark{width:90px;height:28px;color:var(--acc);vertical-align:middle}
+form.op{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+form.op label{font-size:12px;color:var(--mut);display:flex;flex-direction:column;gap:3px}
+input,select,button{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 9px}
+button{cursor:pointer;background:var(--acc);color:#fff;border-color:var(--acc)}button.sec{background:transparent;color:var(--acc)}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.foot{color:var(--mut);font-size:12px;margin-top:28px;line-height:1.5}
+.kpi{display:flex;gap:14px;flex-wrap:wrap;margin:8px 0 12px;font-size:13px;color:var(--mut)}.kpi b{color:var(--fg);font-size:16px}
+</style>
+</head>
+<body>
+<main>
+<h1>Radar de inversiones <small style="font-size:13px;color:var(--mut);font-weight:400">Brasil · USA · Colombia</small></h1>
+<div class="meta" id="meta"></div>
+<div class="aviso" id="aviso"></div>
+
+<h2>Tipos de cambio <small>1 año</small></h2>
+<div class="grid" id="fx"></div>
+
+<h2>Mercados</h2>
+<div class="grid" id="indices"></div>
+
+<h2>Tasas en Brasil</h2>
+<div class="grid" id="tasas"></div>
+
+<h2>Alertas de hoy <small>sobre el núcleo de calidad</small></h2>
+<div id="alertas"></div>
+
+<h2>Núcleo de calidad <small>empresas grandes y sólidas, ordenadas por tamaño</small></h2>
+<div id="nucleo"></div>
+
+<h2>Screener "calidad en oferta" <small>caída ≥ 25% desde máximo y peor que el índice</small></h2>
+<div id="screener"></div>
+
+<h2>Mi registro de operaciones <small>guardado solo en este dispositivo</small></h2>
+<div id="ops"></div>
+
+<div class="foot" id="foot"></div>
+</main>
+
+<script>
+const D = /*__DATA__*/null;
+const $ = (s) => document.querySelector(s);
+const pct = (x, d = 1) => (x == null || isNaN(x)) ? "—" : (x > 0 ? "+" : "") + (x * 100).toFixed(d) + "%";
+const cls = (x) => x == null ? "" : x < 0 ? "neg" : x > 0 ? "pos" : "";
+const num = (x, d = 2) => (x == null || isNaN(x)) ? "—" : Number(x).toLocaleString("es-CO", { minimumFractionDigits: d, maximumFractionDigits: d });
+const cap = (x, m) => x == null ? "—" : (x / 1e9).toLocaleString("es-CO", { maximumFractionDigits: 0 }) + " mil M " + m;
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function spark(vals, w = 300, h = 44, cl = "spark") {
+  const v = (vals || []).filter(x => x != null);
+  if (v.length < 2) return "";
+  const lo = Math.min(...v), hi = Math.max(...v), rg = hi - lo || 1;
+  const pts = v.map((x, i) => `${(i / (v.length - 1) * (w - 6) + 3).toFixed(1)},${(h - 3 - (x - lo) / rg * (h - 6)).toFixed(1)}`);
+  const last = pts[pts.length - 1].split(",");
+  return `<svg class="${cl}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts.join(" ")}" fill="none" stroke="currentColor" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"/><circle cx="${last[0]}" cy="${last[1]}" r="2.6" fill="currentColor"/></svg>`;
+}
+
+function cardSerie(o, fmt, extra = "") {
+  if (!o || o.error) return `<div class="card"><div class="t">${esc(o?.nombre || "")}</div><div class="vacio">sin datos (${esc(o?.error || "")})</div></div>`;
+  const p = o.percentil_1a == null ? null : o.percentil_1a * 100;
+  return `<div class="card">
+    <div class="t">${esc(o.nombre)}</div>
+    <div class="v">${fmt(o.valor)}</div>
+    <div class="u">${esc(o.unidad || "")}${o.fecha ? " · " + o.fecha : ""}</div>
+    <div class="r"><span>hoy <b class="${cls(o.ret_1d)}">${pct(o.ret_1d)}</b></span><span>1 m <b class="${cls(o.ret_1m)}">${pct(o.ret_1m)}</b></span><span>1 a <b class="${cls(o.ret_1a)}">${pct(o.ret_1a)}</b></span>${extra}</div>
+    ${spark(o.serie?.valores)}
+    ${p == null ? "" : `<div class="bandafx"><i style="left:${p.toFixed(0)}%"></i></div><div class="bandalbl"><span>mín 1 a: ${fmt(o.min_1a)}</span><span>máx 1 a: ${fmt(o.max_1a)}</span></div>`}
+  </div>`;
+}
+
+// ---------- cabecera
+$("#meta").textContent = `Actualizado ${D.generado_brt} (hora de Brasilia). Precios con cierre del último día hábil disponible.`;
+$("#aviso").textContent = D.aviso;
+
+// ---------- FX
+const fx = D.fx || {};
+$("#fx").innerHTML = [
+  cardSerie(fx.BRLCOP, v => num(v, 0) + " COP"),
+  cardSerie(fx.USDBRL, v => "R$ " + num(v, 3)),
+  cardSerie(fx.USDCOP, v => num(v, 0) + " COP"),
+].join("") + `<div class="card" style="font-size:13px;color:var(--mut)">
+  <div class="t">Cómo leerlo</div>
+  <p style="margin:6px 0">El punto en la barra muestra dónde está el cambio de hoy dentro del rango del último año (izquierda = lo más barato del año, derecha = lo más caro).</p>
+  <p style="margin:6px 0"><b>Real → COP</b> a la izquierda significa que con tus pesos compras reales baratos: buen momento para traer capital a Brasil. A la derecha, lo contrario.</p>
+  <p style="margin:6px 0">Fuente: ${esc(fx.fuente || "")}.</p></div>`;
+
+// ---------- índices
+const ind = D.indices || {};
+$("#indices").innerHTML = ["IBOV", "SPX", "COLCAP", "VIX", "BOVA11", "CSPX"].map(k => ind[k] ? cardSerie(ind[k], v => num(v, k === "VIX" ? 1 : 0),
+  ind[k].vs_max_1a != null ? `<span>vs máx 1 a <b class="${cls(ind[k].vs_max_1a)}">${pct(ind[k].vs_max_1a)}</b></span>` : "") : "").join("");
+
+// ---------- tasas
+const ts = D.tasas || {};
+function cardTasa(o) {
+  if (!o) return "";
+  if (o.error) return `<div class="card"><div class="t">${esc(o.nombre || "")}</div><div class="vacio">sin datos</div></div>`;
+  return `<div class="card"><div class="t">${esc(o.nombre)}</div><div class="v">${num(o.valor, 2)}%</div><div class="u">${o.fecha ? o.fecha + " · " : ""}${esc(o.fuente || "")}</div></div>`;
+}
+let tasasHtml = cardTasa(ts.selic_meta) + cardTasa(ts.ipca_12m) + cardTasa(ts.ipca_2045);
+if (ts.tesouro_ipca?.titulos?.length) {
+  tasasHtml += `<div class="card"><div class="t">Tesouro IPCA+ (tasa de compra, IPCA + x% a.a.)</div><div style="font-size:13px;margin-top:6px;font-variant-numeric:tabular-nums">` +
+    ts.tesouro_ipca.titulos.map(t => `<div style="display:flex;justify-content:space-between;gap:8px"><span>${esc(t.nombre.replace("Tesouro ", ""))}</span><b>${num(t.tasa_compra, 2)}%</b></div>`).join("") + `</div></div>`;
+}
+$("#tasas").innerHTML = tasasHtml || `<div class="vacio">Sin datos de tasas hoy.</div>`;
+
+// ---------- alertas
+const M = D.mercados || {};
+const nombres = { BR: "Brasil", US: "USA" };
+const monedas = { BR: "BRL", US: "USD" };
+function filaAccion(r, pais, extraCols = "") {
+  return `<tr>
+    <td class="tk"><b>${esc(r.ticker)}</b><div class="nm">${esc(r.nombre)}</div><div class="nm">${esc(r.sector)}</div></td>
+    <td>${spark(r.serie_1a, 90, 28, "minispark")}</td>
+    <td class="num">${num(r.precio)}</td>
+    <td class="num ${cls(r.ret_1d)}">${pct(r.ret_1d)}</td>
+    <td class="num ${cls(r.ret_5d)}">${pct(r.ret_5d)}</td>
+    <td class="num ${cls(r.ret_1m)}">${pct(r.ret_1m)}</td>
+    <td class="num ${cls(r.drawdown_52s)}">${pct(r.drawdown_52s, 0)}</td>
+    <td class="num">${cap(r.cap_mercado, monedas[pais])}</td>
+    <td class="num">${pct(r.roe, 0)}</td>
+    <td class="num">${pct(r.crecimiento_utilidades, 0)}</td>
+    <td class="num">${r.pe_actual == null ? "—" : num(r.pe_actual, 1)}${r.pe_futuro == null ? "" : " / " + num(r.pe_futuro, 1)}</td>
+    ${extraCols}
+  </tr>`;
+}
+const thBase = `<th>Acción</th><th>1 a</th><th class="num">Precio</th><th class="num">Hoy</th><th class="num">5 d</th><th class="num">1 m</th><th class="num" title="Caída desde máximo de 52 semanas">vs máx 52s</th><th class="num">Tamaño</th><th class="num">ROE</th><th class="num" title="Crecimiento de utilidades trimestrales, interanual">Utilid.</th><th class="num" title="Precio/ganancia actual / esperado">P/E</th>`;
+
+let alHtml = "";
+for (const p of Object.keys(M)) {
+  const m = M[p]; if (!m || m.error) { alHtml += `<div class="alertbox"><h3>${nombres[p]}</h3><p>Sin datos (${esc(m?.error)}).</p></div>`; continue; }
+  const susto = (m.nucleo || []).filter(r => r.alerta_susto);
+  const rebote = (m.nucleo || []).filter(r => r.alerta_rebote);
+  const oferta = m.oferta_profunda || [];
+  const bloque = (titulo, desc, lista, chipcls, extra) => `<div class="alertbox"><h3>${nombres[p]} · ${titulo} <span class="chip ${chipcls}">${lista.length}</span></h3><p>${desc}</p>` +
+    (lista.length ? `<div class="wrap"><table><thead><tr>${thBase}${extra.th}</tr></thead><tbody>${lista.map(r => filaAccion(r, p, extra.td(r))).join("")}</tbody></table></div>` : `<div class="vacio">Ninguna hoy.</div>`) + `</div>`;
+  alHtml += bloque("Susto de corto plazo", `Empresa del núcleo que cayó ≥ ${Math.abs(D.config.susto_ret_5d * 100).toFixed(0)}% en 5 días hábiles o ≥ ${Math.abs(D.config.susto_ret_1d * 100).toFixed(0)}% en un día. Tu patrón BTG: antes de actuar, buscar la noticia y confirmar que es susto y no deterioro del negocio.`, susto, "susto",
+    { th: `<th class="num" title="Desde el mínimo de 20 días">vs mín 20d</th>`, td: r => `<td class="num ${cls(r.desde_min_20d)}">${pct(r.desde_min_20d)}</td>` });
+  alHtml += bloque("Oferta profunda", `Candidatas del screener con puntaje ≥ ${D.config.oferta_puntaje_min} y como máximo ${D.config.oferta_alertas_max} alerta de value trap: caída ≥ 25% desde máximo, peor que el índice, empresa grande y rentable.`, oferta, "oferta",
+    { th: `<th class="num">Puntaje</th><th>Alertas</th>`, td: r => `<td class="num"><b>${Math.round(r.puntaje)}</b></td><td>${(r.alertas || []).map(a => `<span class="chip al">${esc(a)}</span>`).join("") || '<span class="chip">sin alertas</span>'}</td>` });
+  alHtml += bloque("Rebote en curso", `Empresa del núcleo que ya subió ≥ ${(D.config.rebote_desde_min * 100).toFixed(0)}% desde su mínimo de 20 días tras una caída ≥ ${Math.abs(D.config.rebote_caida_previa * 100).toFixed(0)}%. Sirve para la salida: el movimiento que esperabas ya está ocurriendo.`, rebote, "rebote",
+    { th: `<th class="num">vs mín 20d</th><th class="num">vs máx 60d</th>`, td: r => `<td class="num ${cls(r.desde_min_20d)}">${pct(r.desde_min_20d)}</td><td class="num ${cls(r.desde_max_60d)}">${pct(r.desde_max_60d)}</td>` });
+}
+$("#alertas").innerHTML = alHtml || `<div class="vacio">Sin datos de mercados.</div>`;
+
+// ---------- núcleo
+let nuHtml = "";
+for (const p of Object.keys(M)) {
+  const m = M[p]; if (!m || m.error) continue;
+  const n = m.nucleo || [];
+  const chips = r => [r.alerta_susto ? '<span class="chip susto">susto</span>' : "", r.alerta_rebote ? '<span class="chip rebote">rebote</span>' : ""].join("");
+  nuHtml += `<details ${p === "BR" ? "open" : ""}><summary>${nombres[p]} · ${n.length} empresas (de ${m.n_solidas} sólidas en un universo de ${m.n_universo})</summary>
+    <div class="wrap"><table><thead><tr>${thBase}<th>Alertas</th></tr></thead><tbody>${n.map(r => filaAccion(r, p, `<td>${chips(r) || ""}</td>`)).join("")}</tbody></table></div>
+    <p class="meta">Filtro de solidez: tamaño ≥ mínimo del país, ROE ≥ ${(D.config.nucleo_roe_min * 100).toFixed(0)}%, utilidades trimestrales no peor que ${(D.config.nucleo_utilidades_min * 100).toFixed(0)}% interanual, deuda neta/EBITDA ≤ ${D.config.nucleo_deuda_ebitda_max} (bancos exentos), flujo de caja libre ≥ 0. Motivos de exclusión más frecuentes: ${Object.entries(m.excluidas_motivos || {}).map(([k, v]) => `${k} (${v})`).join(", ")}.</p></details>`;
+}
+$("#nucleo").innerHTML = nuHtml || `<div class="vacio">Sin datos.</div>`;
+
+// ---------- screener
+let scHtml = "";
+for (const p of Object.keys(M)) {
+  const m = M[p]; if (!m || m.error) continue;
+  const s = m.screener || [];
+  scHtml += `<details><summary>${nombres[p]} · ${s.length} candidatas (índice ${pct(m.indice_vs_max)} vs su máximo de 52 semanas)</summary>` +
+    (s.length ? `<div class="wrap"><table><thead><tr>${thBase}<th class="num" title="Caída de la acción menos la del índice">vs índice</th><th class="num">Puntaje</th><th>Alertas</th></tr></thead><tbody>` +
+      s.map(r => filaAccion(r, p, `<td class="num neg">${pct(r.drawdown_relativo, 0)}</td><td class="num"><b>${Math.round(r.puntaje)}</b><div class="nm" style="font-size:11px">caída ${Math.round(r.p_caida)} · rel ${Math.round(r.p_relativa)} · estab ${Math.round(r.p_estabiliza)} · calidad ${Math.round(r.p_calidad)} · valor ${Math.round(r.p_valoracion)} · alertas ${Math.round(r.p_alertas)}</div></td><td>${(r.alertas || []).map(a => `<span class="chip al">${esc(a)}</span>`).join("") || '<span class="chip">sin alertas</span>'}</td>`)).join("") +
+      `</tbody></table></div>` : `<div class="vacio">Ninguna acción cumple hoy los criterios de caída.</div>`) + `</details>`;
+}
+$("#screener").innerHTML = scHtml;
+
+// ---------- registro de operaciones (localStorage)
+const KEY = "radar_ops_v1";
+function leerOps() { try { return JSON.parse(localStorage.getItem(KEY) || "[]"); } catch (e) { return []; } }
+function guardarOps(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) { alert("No se pudo guardar en este navegador."); } }
+function renderOps() {
+  const ops = leerOps().sort((a, b) => (b.entrada_fecha || "").localeCompare(a.entrada_fecha || ""));
+  const cerradas = ops.filter(o => o.salida_precio);
+  const res = cerradas.map(o => o.salida_precio / o.entrada_precio - 1);
+  const ganadoras = res.filter(x => x > 0).length;
+  const prom = res.length ? res.reduce((a, b) => a + b, 0) / res.length : null;
+  const abiertas = ops.filter(o => !o.salida_precio);
+  const precioHoy = tk => { for (const p of Object.keys(M)) { const r = (M[p]?.nucleo || []).concat(M[p]?.screener || []).find(x => x.ticker === tk); if (r) return r.precio; } return null; };
+  $("#ops").innerHTML = `
+  <div class="kpi"><span>Operaciones cerradas <b>${cerradas.length}</b></span><span>Ganadoras <b>${cerradas.length ? ganadoras + "/" + cerradas.length : "—"}</b></span><span>Resultado promedio <b class="${cls(prom)}">${pct(prom)}</b></span><span>Abiertas <b>${abiertas.length}</b></span></div>
+  <form class="op" id="fop">
+    <label>Ticker<input name="ticker" required placeholder="BPAC11" style="text-transform:uppercase"></label>
+    <label>País<select name="pais"><option>BR</option><option>US</option><option>CO</option></select></label>
+    <label>Fecha entrada<input name="entrada_fecha" type="date" required></label>
+    <label>Precio entrada<input name="entrada_precio" type="number" step="any" required></label>
+    <label>Cantidad<input name="cantidad" type="number" step="any"></label>
+    <label>Fecha salida<input name="salida_fecha" type="date"></label>
+    <label>Precio salida<input name="salida_precio" type="number" step="any"></label>
+    <label>Tesis / nota<input name="nota" placeholder="susto por noticia X; banco sólido"></label>
+    <label>&nbsp;<button type="submit">Guardar</button></label>
+  </form>
+  ${ops.length ? `<div class="wrap" style="margin-top:10px"><table><thead><tr><th>Ticker</th><th>Entrada</th><th class="num">Precio</th><th>Salida</th><th class="num">Precio</th><th class="num">Resultado</th><th class="num">Días</th><th>Nota</th><th></th></tr></thead><tbody>` +
+    ops.map((o, i) => { const ph = o.salida_precio || precioHoy(o.ticker); const r = ph ? ph / o.entrada_precio - 1 : null; const d = o.entrada_fecha ? Math.round((new Date(o.salida_fecha || Date.now()) - new Date(o.entrada_fecha)) / 864e5) : null;
+      return `<tr><td class="tk"><b>${esc(o.ticker)}</b><div class="nm">${esc(o.pais)}</div></td><td>${esc(o.entrada_fecha)}</td><td class="num">${num(o.entrada_precio)}</td><td>${esc(o.salida_fecha || "abierta")}</td><td class="num">${o.salida_precio ? num(o.salida_precio) : (ph ? num(ph) + "*" : "—")}</td><td class="num ${cls(r)}"><b>${pct(r)}</b></td><td class="num">${d ?? "—"}</td><td style="max-width:220px;font-size:12px;color:var(--mut)">${esc(o.nota)}</td><td><button class="sec" data-del="${i}" title="borrar">✕</button></td></tr>`; }).join("") +
+    `</tbody></table></div><p class="meta">* precio actual (operación abierta). Las operaciones se guardan solo en este navegador; usa Exportar para respaldarlas o pasarlas a otro dispositivo.</p>` : `<p class="vacio">Aún no hay operaciones registradas. Registra aquí cada entrada y salida del sleeve táctico: con 10–15 operaciones sabremos si la estrategia tiene ventaja real.</p>`}
+  <div class="btns"><button class="sec" id="exp">Exportar (JSON)</button><label class="sec" style="display:inline-block"><input type="file" id="imp" accept="application/json" style="display:none"><button class="sec" type="button" onclick="document.getElementById('imp').click()">Importar</button></label></div>`;
+  $("#fop").onsubmit = e => { e.preventDefault(); const fd = new FormData(e.target); const o = {}; for (const [k, v] of fd.entries()) o[k] = v; o.ticker = o.ticker.toUpperCase().trim(); for (const k of ["entrada_precio", "salida_precio", "cantidad"]) o[k] = o[k] ? parseFloat(o[k]) : null; const ops = leerOps(); ops.push(o); guardarOps(ops); renderOps(); };
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { if (!confirm("¿Borrar esta operación?")) return; const ops = leerOps().sort((a, b) => (b.entrada_fecha || "").localeCompare(a.entrada_fecha || "")); ops.splice(+b.dataset.del, 1); guardarOps(ops); renderOps(); });
+  $("#exp").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(leerOps(), null, 2)], { type: "application/json" })); a.download = "operaciones_sleeve.json"; a.click(); };
+  $("#imp").onchange = e => { const fr = new FileReader(); fr.onload = () => { try { const arr = JSON.parse(fr.result); if (Array.isArray(arr)) { guardarOps(arr); renderOps(); } } catch (err) { alert("Archivo inválido"); } }; fr.readAsText(e.target.files[0]); };
+}
+renderOps();
+
+// ---------- pie
+$("#foot").innerHTML = `<b>Glosario.</b> vs máx 52s: caída desde el máximo de 52 semanas · 5 d / 1 m: retorno en 5 días hábiles / 1 mes · Tamaño: capitalización de mercado (valor total en bolsa) · ROE: retorno sobre patrimonio · Utilid.: crecimiento interanual de utilidades del último trimestre · P/E: precio sobre ganancia por acción (actual / esperado) · Núcleo de calidad: las ${D.config.nucleo_n.BR} (Brasil) y ${D.config.nucleo_n.US} (USA) empresas más grandes que pasan el filtro de solidez.<br>
+<b>Fuentes.</b> Precios y fundamentales: Yahoo Finance vía yfinance (fundamentales se refrescan cada ${D.config.fund_dias_validez} días). Selic e IPCA: Banco Central do Brasil (SGS). Tesouro IPCA+: Tesouro Direto. Universo: carteira teórica del Ibovespa (B3) y constituyentes del S&amp;P 500.<br>
+<b>Límites.</b> Los fundamentales de Yahoo para empresas brasileñas a veces vienen incompletos o desactualizados; antes de operar, confirmar en el sitio de RI de la empresa. Tributación: ventas de acciones en Brasil por encima de R$ 20.000/mes pagan IR (DARF a cargo del inversor); como residente fiscal colombiano, consultar al contador. ${esc(D.aviso)}`;
+</script>
+</body>
+</html>
