@@ -46,13 +46,14 @@ CFG = {
     # Alertas
     "susto_ret_5d": -0.08,              # caída ≥ 8% en 5 días hábiles
     "susto_ret_1d": -0.05,              # o ≥ 5% en un día
-    "rebote_desde_min": 0.06,           # subió ≥ 6% desde el mínimo de 20 días
-    "rebote_caida_previa": -0.08,       # ...después de haber caído ≥ 8% desde el máximo de 60 días
+    "rebote_desde_min": 0.07,           # subió ≥ 7% desde el mínimo de 20 días
+    "rebote_caida_previa": -0.12,       # ...después de haber caído ≥ 12% desde el máximo de 60 días
+    "rebote_min_reciente_dias": 15,     # ...y ese mínimo ocurrió en los últimos 15 días hábiles
     "oferta_puntaje_min": 45,
     "oferta_alertas_max": 1,
     # Caché de fundamentales
     "fund_dias_validez": 7,
-    "fund_max_por_corrida": 160,
+    "fund_max_por_corrida": 320,
     "fund_pausa_s": 0.25,
 }
 
@@ -107,19 +108,43 @@ def descargar(tickers: list[str], period="3y") -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 # 1. Tipos de cambio
 # ---------------------------------------------------------------------------
+def trm_oficial() -> pd.Series:
+    """TRM (USD/COP) certificada por la Superfinanciera, publicada en datos.gov.co (conjunto 32sa-8pi3)."""
+    url = "https://www.datos.gov.co/resource/32sa-8pi3.json?$select=valor,vigenciadesde&$order=vigenciadesde%20DESC&$limit=600"
+    r = requests.get(url, timeout=25)
+    r.raise_for_status()
+    js = r.json()
+    s = pd.Series({pd.Timestamp(x["vigenciadesde"][:10]): float(x["valor"]) for x in js}).sort_index()
+    return s[~s.index.duplicated(keep="last")]
+
+
 def tipos_de_cambio() -> dict:
     print("Tipos de cambio...")
     px = descargar(["BRL=X", "COP=X"], "2y")
-    out = {"fuente": "Yahoo Finance (BRL=X, COP=X); BRL/COP calculado como USD/COP ÷ USD/BRL"}
-    if px.empty:
-        out["error"] = "sin datos"
+    out = {"fuente": "USD/BRL: Yahoo Finance (BRL=X). USD/COP: TRM oficial (Superfinanciera vía datos.gov.co; respaldo Yahoo COP=X). BRL/COP calculado como USD/COP ÷ USD/BRL del mismo día."}
+    if px.empty or "BRL=X" not in px:
+        out["error"] = "sin datos de USD/BRL"
         return out
     usdbrl = px["BRL=X"].dropna()
-    usdcop = px["COP=X"].dropna()
-    brlcop = (usdcop / usdbrl).dropna()
-    out["USDBRL"] = {"nombre": "Dólar → Real", "unidad": "R$ por US$", **resumen_serie(usdbrl)}
-    out["USDCOP"] = {"nombre": "Dólar → Peso colombiano", "unidad": "COP por US$", **resumen_serie(usdcop)}
-    out["BRLCOP"] = {"nombre": "Real → Peso colombiano", "unidad": "COP por R$", **resumen_serie(brlcop)}
+    usdbrl.index = usdbrl.index.tz_localize(None).normalize()
+    try:
+        usdcop = trm_oficial()
+        fuente_cop = "TRM oficial (datos.gov.co)"
+    except Exception as e:
+        print(f"  TRM no disponible ({e}); uso Yahoo COP=X")
+        usdcop = px["COP=X"].dropna() if "COP=X" in px else pd.Series(dtype=float)
+        usdcop.index = usdcop.index.tz_localize(None).normalize()
+        fuente_cop = "Yahoo Finance (COP=X)"
+    out["USDBRL"] = {"nombre": "Dólar → Real", "unidad": "R$ por US$", "fuente": "Yahoo Finance (BRL=X)", **resumen_serie(usdbrl)}
+    if not usdcop.empty:
+        out["USDCOP"] = {"nombre": "Dólar → Peso colombiano", "unidad": "COP por US$", "fuente": fuente_cop, **resumen_serie(usdcop)}
+        # alinear: TRM del día (o la última conocida) sobre las fechas del dólar/real
+        cop_al = usdcop.reindex(usdbrl.index, method="ffill")
+        brlcop = (cop_al / usdbrl).dropna()
+        out["BRLCOP"] = {"nombre": "Real → Peso colombiano", "unidad": "COP por R$", "fuente": f"calculado: {fuente_cop} ÷ USD/BRL", **resumen_serie(brlcop)}
+    else:
+        out["USDCOP"] = {"nombre": "Dólar → Peso colombiano", "error": "sin datos"}
+        out["BRLCOP"] = {"nombre": "Real → Peso colombiano", "error": "sin datos de USD/COP"}
     return out
 
 
@@ -129,7 +154,7 @@ def tipos_de_cambio() -> dict:
 INDICES = [
     ("IBOV", "Ibovespa", ["^BVSP"]),
     ("SPX", "S&P 500", ["^GSPC"]),
-    ("COLCAP", "MSCI COLCAP", ["^COLCAP", "COLCAP.CL", "ICOLCAP.CL"]),
+    ("COLCAP", "COLCAP (vía ETF ICOLCAP si el índice no está)", ["^COLCAP", "COLCAP.CL", "ICOLCAP.CL"]),
     ("VIX", "VIX (miedo en USA)", ["^VIX"]),
     ("BOVA11", "BOVA11 (ETF Ibovespa)", ["BOVA11.SA"]),
     ("CSPX", "CSPX (ETF S&P 500, Irlanda)", ["CSPX.L"]),
@@ -177,28 +202,42 @@ def tasas() -> dict:
     try:
         d, v = bcb_sgs(13522)[-1]
         out["ipca_12m"] = {"nombre": "IPCA acumulado 12 meses", "valor": v, "fecha": d, "fuente": "BCB SGS 13522"}
-    except Exception as e:
-        out["ipca_12m"] = {"nombre": "IPCA acumulado 12 meses", "error": str(e)}
+    except Exception as e1:
+        try:  # respaldo: acumular los últimos 12 IPCA mensuales (SGS 433)
+            m = bcb_sgs(433, 12)
+            acum = 1.0
+            for _, v in m:
+                acum *= 1 + v / 100
+            out["ipca_12m"] = {"nombre": "IPCA acumulado 12 meses", "valor": round((acum - 1) * 100, 2), "fecha": m[-1][0],
+                               "fuente": "calculado a partir de BCB SGS 433 (12 variaciones mensuales)"}
+        except Exception as e2:
+            out["ipca_12m"] = {"nombre": "IPCA acumulado 12 meses", "error": f"{e1} / {e2}"}
     try:
-        url = "https://www.tesourodireto.com.br/json/br/com/b3/tesourodireto/service/api/treasurybondsinfo.json"
-        r = requests.get(url, timeout=25, headers={"User-Agent": "Mozilla/5.0"})
-        r.raise_for_status()
-        bonos = r.json()["response"]["TrsrBdTradgList"]
-        titulos = []
-        for b in bonos:
-            t = b["TrsrBd"]
-            nm = t["nm"]
-            if "IPCA+" in nm and "Juros" not in nm and "Renda" not in nm and "Educa" not in nm:
-                titulos.append({"nombre": nm, "vencimiento": t["mtrtyDt"][:10], "tasa_compra": f(t.get("anulInvstmtRate")),
-                                "tasa_venta": f(t.get("anulRedRate")), "precio_compra": f(t.get("untrInvstmtVal")),
-                                "precio_venta": f(t.get("untrRedVal"))})
-        titulos.sort(key=lambda x: x["vencimiento"])
-        out["tesouro_ipca"] = {"titulos": titulos, "fuente": "Tesouro Direto (treasurybondsinfo.json)"}
-        for t in titulos:
-            if t["vencimiento"].startswith("2045"):
-                out["ipca_2045"] = {"nombre": "Tesouro IPCA+ 2045 (tasa de compra)", "valor": t["tasa_compra"], "fuente": "Tesouro Direto"}
+        out.update(tesouro_transparente())
     except Exception as e:
         out["tesouro_ipca"] = {"error": str(e)}
+    return out
+
+
+def tesouro_transparente() -> dict:
+    """Precios y tasas diarias del Tesouro Direto (Tesouro Transparente, CSV oficial)."""
+    url = ("https://www.tesourotransparente.gov.br/ckan/dataset/df56aa42-484a-4a59-8184-7676580c81e3/"
+           "resource/796d2059-14e9-44e3-80c9-2d9e30b405c1/download/PrecoTaxaTesouroDireto.csv")
+    df = pd.read_csv(url, sep=";", decimal=",", encoding="latin-1", dtype=str)
+    df.columns = [c.strip() for c in df.columns]
+    df = df[df["Tipo Titulo"].str.strip() == "Tesouro IPCA+"].copy()
+    df["base"] = pd.to_datetime(df["Data Base"], dayfirst=True)
+    df["venc"] = pd.to_datetime(df["Data Vencimento"], dayfirst=True)
+    ult = df["base"].max()
+    df = df[df["base"] == ult].sort_values("venc")
+    num = lambda c: df[c].str.replace(",", ".").astype(float)
+    titulos = [{"nombre": f"Tesouro IPCA+ {v.year}", "vencimiento": v.date().isoformat(), "tasa_compra": tc, "tasa_venta": tv,
+                "precio_compra": pc, "precio_venta": pv}
+               for v, tc, tv, pc, pv in zip(df["venc"], num("Taxa Compra Manha"), num("Taxa Venda Manha"), num("PU Compra Manha"), num("PU Venda Manha"))]
+    out = {"tesouro_ipca": {"titulos": titulos, "fecha": ult.date().isoformat(), "fuente": "Tesouro Transparente (PrecoTaxaTesouroDireto.csv), tasas de la mañana"}}
+    for t in titulos:
+        if t["vencimiento"].startswith("2045"):
+            out["ipca_2045"] = {"nombre": "Tesouro IPCA+ 2045 (tasa de compra, IPCA + %)", "valor": t["tasa_compra"], "fecha": ult.date().isoformat(), "fuente": "Tesouro Transparente"}
     return out
 
 
@@ -284,7 +323,7 @@ def nucleo_y_alertas(pais: str, cache: dict, rapido: bool) -> dict:
             "ticker": u["ticker"], "ticker_yf": t,
             "ret_1d": ret(s, 1), "ret_5d": ret(s, 5),
             "max_20d": f(s.iloc[-20:].max()), "min_20d": f(s.iloc[-20:].min()), "max_60d": f(s.iloc[-60:].max()),
-            "dias_desde_min_20d": int(len(s) - 1 - int(np.argmin(s.iloc[-20:].values)) - (len(s) - 20)),
+            "dias_desde_min_20d": int(19 - int(np.argmin(s.iloc[-20:].values))),
         })
         fnd = cache.get(t, {})
         m.update({k: fnd.get(k) for k in ("nombre", "sector", "industria", "cap_mercado", "roe", "margen_operativo",
@@ -312,7 +351,8 @@ def nucleo_y_alertas(pais: str, cache: dict, rapido: bool) -> dict:
             return False
         desde_min = r["precio"] / r["min_20d"] - 1
         caida_previa = r["min_20d"] / r["max_60d"] - 1
-        return desde_min >= CFG["rebote_desde_min"] and caida_previa <= CFG["rebote_caida_previa"]
+        return (desde_min >= CFG["rebote_desde_min"] and caida_previa <= CFG["rebote_caida_previa"]
+                and r["dias_desde_min_20d"] <= CFG["rebote_min_reciente_dias"])
 
     nucleo["alerta_susto"] = nucleo.apply(alerta_susto, axis=1)
     nucleo["alerta_rebote"] = nucleo.apply(alerta_rebote, axis=1)
@@ -329,7 +369,9 @@ def nucleo_y_alertas(pais: str, cache: dict, rapido: bool) -> dict:
         cand["alertas"] = cand.apply(lambda r: S.alertas(r.to_dict(), pais), axis=1)
         cand["n_alertas"] = cand["alertas"].apply(len)
         cand = cand.sort_values("puntaje", ascending=False)
-    oferta = cand[(cand["puntaje"] >= CFG["oferta_puntaje_min"]) & (cand["n_alertas"] <= CFG["oferta_alertas_max"])] if not cand.empty else cand
+    # oferta profunda solo con fundamentales conocidos (sin ellos no se puede descartar un value trap)
+    oferta = cand[(cand["puntaje"] >= CFG["oferta_puntaje_min"]) & (cand["n_alertas"] <= CFG["oferta_alertas_max"])
+                  & cand["cap_mercado"].notna() & cand["roe"].notna()] if not cand.empty else cand
 
     print(f"  Núcleo: {len(nucleo)} · susto: {int(nucleo['alerta_susto'].sum())} · rebote: {int(nucleo['alerta_rebote'].sum())} · "
           f"screener: {len(cand)} candidatas, {len(oferta)} ofertas profundas")

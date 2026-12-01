@@ -104,6 +104,7 @@ function cardSerie(o, fmt, extra = "") {
     <div class="r"><span>hoy <b class="${cls(o.ret_1d)}">${pct(o.ret_1d)}</b></span><span>1 m <b class="${cls(o.ret_1m)}">${pct(o.ret_1m)}</b></span><span>1 a <b class="${cls(o.ret_1a)}">${pct(o.ret_1a)}</b></span>${extra}</div>
     ${spark(o.serie?.valores)}
     ${p == null ? "" : `<div class="bandafx"><i style="left:${p.toFixed(0)}%"></i></div><div class="bandalbl"><span>mín 1 a: ${fmt(o.min_1a)}</span><span>máx 1 a: ${fmt(o.max_1a)}</span></div>`}
+    ${o.fuente ? `<div class="u" style="margin-top:6px">Fuente: ${esc(o.fuente)}</div>` : ""}
   </div>`;
 }
 
@@ -121,7 +122,7 @@ $("#fx").innerHTML = [
   <div class="t">Cómo leerlo</div>
   <p style="margin:6px 0">El punto en la barra muestra dónde está el cambio de hoy dentro del rango del último año (izquierda = lo más barato del año, derecha = lo más caro).</p>
   <p style="margin:6px 0"><b>Real → COP</b> a la izquierda significa que con tus pesos compras reales baratos: buen momento para traer capital a Brasil. A la derecha, lo contrario.</p>
-  <p style="margin:6px 0">Fuente: ${esc(fx.fuente || "")}.</p></div>`;
+  </div>`;
 
 // ---------- índices
 const ind = D.indices || {};
@@ -176,7 +177,7 @@ for (const p of Object.keys(M)) {
     { th: `<th class="num" title="Desde el mínimo de 20 días">vs mín 20d</th>`, td: r => `<td class="num ${cls(r.desde_min_20d)}">${pct(r.desde_min_20d)}</td>` });
   alHtml += bloque("Oferta profunda", `Candidatas del screener con puntaje ≥ ${D.config.oferta_puntaje_min} y como máximo ${D.config.oferta_alertas_max} alerta de value trap: caída ≥ 25% desde máximo, peor que el índice, empresa grande y rentable.`, oferta, "oferta",
     { th: `<th class="num">Puntaje</th><th>Alertas</th>`, td: r => `<td class="num"><b>${Math.round(r.puntaje)}</b></td><td>${(r.alertas || []).map(a => `<span class="chip al">${esc(a)}</span>`).join("") || '<span class="chip">sin alertas</span>'}</td>` });
-  alHtml += bloque("Rebote en curso", `Empresa del núcleo que ya subió ≥ ${(D.config.rebote_desde_min * 100).toFixed(0)}% desde su mínimo de 20 días tras una caída ≥ ${Math.abs(D.config.rebote_caida_previa * 100).toFixed(0)}%. Sirve para la salida: el movimiento que esperabas ya está ocurriendo.`, rebote, "rebote",
+  alHtml += bloque("Rebote en curso", `Empresa del núcleo que ya subió ≥ ${(D.config.rebote_desde_min * 100).toFixed(0)}% desde su mínimo de 20 días (ocurrido en los últimos ${D.config.rebote_min_reciente_dias} días hábiles) tras una caída ≥ ${Math.abs(D.config.rebote_caida_previa * 100).toFixed(0)}%. Sirve para la salida: el movimiento que esperabas ya está ocurriendo.`, rebote, "rebote",
     { th: `<th class="num">vs mín 20d</th><th class="num">vs máx 60d</th>`, td: r => `<td class="num ${cls(r.desde_min_20d)}">${pct(r.desde_min_20d)}</td><td class="num ${cls(r.desde_max_60d)}">${pct(r.desde_max_60d)}</td>` });
 }
 $("#alertas").innerHTML = alHtml || `<div class="vacio">Sin datos de mercados.</div>`;
@@ -244,7 +245,7 @@ renderOps();
 
 // ---------- pie
 $("#foot").innerHTML = `<b>Glosario.</b> vs máx 52s: caída desde el máximo de 52 semanas · 5 d / 1 m: retorno en 5 días hábiles / 1 mes · Tamaño: capitalización de mercado (valor total en bolsa) · ROE: retorno sobre patrimonio · Utilid.: crecimiento interanual de utilidades del último trimestre · P/E: precio sobre ganancia por acción (actual / esperado) · Núcleo de calidad: las ${D.config.nucleo_n.BR} (Brasil) y ${D.config.nucleo_n.US} (USA) empresas más grandes que pasan el filtro de solidez.<br>
-<b>Fuentes.</b> Precios y fundamentales: Yahoo Finance vía yfinance (fundamentales se refrescan cada ${D.config.fund_dias_validez} días). Selic e IPCA: Banco Central do Brasil (SGS). Tesouro IPCA+: Tesouro Direto. Universo: carteira teórica del Ibovespa (B3) y constituyentes del S&amp;P 500.<br>
+<b>Fuentes.</b> Precios y fundamentales: Yahoo Finance vía yfinance (fundamentales se refrescan cada ${D.config.fund_dias_validez} días). USD/COP: TRM oficial (Superfinanciera vía datos.gov.co). Selic e IPCA: Banco Central do Brasil (SGS). Tesouro IPCA+: Tesouro Transparente (CSV oficial diario). Universo: carteira teórica del Ibovespa (B3) y constituyentes del S&amp;P 500.<br>
 <b>Límites.</b> Los fundamentales de Yahoo para empresas brasileñas a veces vienen incompletos o desactualizados; antes de operar, confirmar en el sitio de RI de la empresa. Tributación: ventas de acciones en Brasil por encima de R$ 20.000/mes pagan IR (DARF a cargo del inversor); como residente fiscal colombiano, consultar al contador. ${esc(D.aviso)}`;
 </script>
 </body>
