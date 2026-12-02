@@ -44,6 +44,11 @@ button{cursor:pointer;background:var(--acc);color:#fff;border-color:var(--acc)}b
 .btns{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 .foot{color:var(--mut);font-size:12px;margin-top:28px;line-height:1.5}
 .kpi{display:flex;gap:14px;flex-wrap:wrap;margin:8px 0 12px;font-size:13px;color:var(--mut)}.kpi b{color:var(--fg);font-size:16px}
+.reglas{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}.reglas .card b{display:block;margin-bottom:4px}.reglas .card{font-size:13px;color:var(--mut)}.reglas .card b{color:var(--fg)}
+.rank{font-size:20px;font-weight:700;color:var(--acc);width:34px}.razon{display:inline-block;background:var(--chip);border-radius:5px;padding:1px 7px;font-size:12px;margin:0 4px 4px 0}
+.top{border-left:4px solid var(--acc)}
+.ctx{margin-top:6px;font-size:12px}.ctx summary{font-size:12px;padding:2px 0;color:var(--acc)}.ctx ul{margin:4px 0 6px 14px;padding:0}.ctx li{margin:2px 0}.ctx .fecha{color:var(--mut);font-variant-numeric:tabular-nums}.ctx a{color:var(--acc);text-decoration:none}.ctx a:hover{text-decoration:underline}
+.ctx .ofi{background:var(--ofe);color:var(--ofefg);border-radius:4px;padding:0 5px;font-size:11px;margin-right:4px}.ctx .warn{background:var(--al);color:var(--alfg);border-radius:4px;padding:0 5px;font-size:11px}.ctx .enl a{margin-right:8px}
 </style>
 </head>
 <body>
@@ -60,6 +65,12 @@ button{cursor:pointer;background:var(--acc);color:#fff;border-color:var(--acc)}b
 
 <h2>Tasas en Brasil</h2>
 <div class="grid" id="tasas"></div>
+
+<h2>Reglas de inversión <small>lo que la herramienta busca, tal como está programado</small></h2>
+<div id="reglas"></div>
+
+<h2>Top oportunidades de hoy <small>empresas sólidas con bajada repentina, ordenadas por puntaje</small></h2>
+<div id="oportunidades"></div>
 
 <h2>Alertas de hoy <small>sobre el núcleo de calidad</small></h2>
 <div id="alertas"></div>
@@ -143,13 +154,66 @@ if (ts.tesouro_ipca?.titulos?.length) {
 }
 $("#tasas").innerHTML = tasasHtml || `<div class="vacio">Sin datos de tasas hoy.</div>`;
 
-// ---------- alertas
 const M = D.mercados || {};
 const nombres = { BR: "Brasil", US: "USA" };
 const monedas = { BR: "BRL", US: "USD" };
+
+// ---------- reglas
+{
+  const anyM = Object.values(M).find(m => m && m.reglas);
+  const reglasBR = M.BR?.reglas || [], reglasUS = M.US?.reglas || [];
+  const base = reglasBR.length ? reglasBR : reglasUS;
+  $("#reglas").innerHTML = base.length ? `<div class="reglas">` + base.map((r, i) => {
+    let como = esc(r.como);
+    if (i === 0 && reglasBR.length && reglasUS.length) como = esc(reglasBR[0].como) + "<br>USA: " + esc(reglasUS[0].como.split(";")[0]) + ".";
+    return `<div class="card"><b>${esc(r.regla)}</b>${como}</div>`;
+  }).join("") + `</div><p class="meta">Una empresa entra al "núcleo de calidad" si cumple las tres primeras reglas. Entra al Top de oportunidades si además cumple la cuarta; el puntaje (0–100) suma calidad (40) + tamaño de la caída (35) + estabilización (15) + valoración (10) y resta 6 por cada alerta de deterioro. Se muestran las que superan ${D.config.oport_puntaje_min} puntos, máximo ${D.config.oport_n} por país.</p>` : "";
+}
+
+// ---------- contexto de noticias por ticker
+function contexto(p, r) {
+  const n = M[p]?.noticias?.por_ticker?.[r.ticker];
+  if (!n) return "";
+  const tit = n.titulares || [], com = n.comunicados || [];
+  const resumen = [com.length ? `${com.length} comunicado${com.length > 1 ? "s" : ""} oficial${com.length > 1 ? "es" : ""}` : "", tit.length ? `${tit.length} titulares` : "",
+    n.proximo_resultado ? `resultados ${n.proximo_resultado}` : "", n.ex_dividendo ? "ex-dividendo reciente" : ""].filter(Boolean).join(" · ") || "sin noticias encontradas";
+  const li = (x, ofi) => `<li>${ofi ? `<span class="ofi">${esc(x.tipo)}</span>` : ""}<span class="fecha">${esc(x.fecha || "")}</span> ${x.url && /^https:\/\//.test(x.url) ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.titulo || x.asunto || "documento")}</a>` : esc(x.titulo || x.asunto || "")}${x.fuente ? ` <span class="fecha">· ${esc(x.fuente)}</span>` : ""}</li>`;
+  return `<details class="ctx"><summary>${esc(resumen)}</summary>
+    ${n.ex_dividendo ? `<div><span class="warn">ojo</span> pagó dividendo con fecha ex ${esc(n.ex_dividendo.fecha)}: ${n.ex_dividendo.pct != null ? pct(n.ex_dividendo.pct, 1).replace("+", "") + " del precio" : num(n.ex_dividendo.valor)}. Parte de la caída puede ser solo eso.</div>` : ""}
+    ${n.proximo_resultado ? `<div>Próximo resultado trimestral: <b>${esc(n.proximo_resultado)}</b>${(() => { const d = Math.round((new Date(n.proximo_resultado) - Date.now()) / 864e5); return d >= 0 && d <= 10 ? ' <span class="warn">en ' + d + ' días: la caída puede ser anticipación</span>' : d < 0 && d >= -10 ? ' <span class="warn">hace ' + (-d) + ' días: probablemente la caída es por resultados</span>' : ""; })()}</div>` : ""}
+    ${com.length ? `<ul>${com.map(x => li(x, true)).join("")}</ul>` : `<div class="fecha">Sin comunicados oficiales en los últimos ${M[p]?.noticias?.ventana_dias || 15} días (${esc(M[p]?.noticias?.fuente_oficial || "")}).</div>`}
+    ${tit.length ? `<ul>${tit.map(x => li(x, false)).join("")}</ul>` : ""}
+    <div class="enl">${Object.entries(n.enlaces || {}).map(([k, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(k)} ↗</a>`).join("")}</div>
+  </details>`;
+}
+
+// ---------- top oportunidades
+{
+  let h = "";
+  for (const p of Object.keys(M)) {
+    const m = M[p]; if (!m || m.error) continue;
+    const o = m.oportunidades || [];
+    h += `<div class="alertbox top"><h3>${nombres[p]} <span class="chip oferta">${m.n_oportunidades ?? o.length} cumplen las reglas · se muestran ${o.length}</span></h3>`;
+    if (!o.length) { h += `<p class="vacio">Hoy ninguna empresa sólida de ${nombres[p]} tiene una bajada repentina que supere el umbral. Eso también es información: no hay prisa.</p></div>`; continue; }
+    h += `<div class="wrap"><table><thead><tr><th>#</th><th>Acción</th><th>1 a</th><th class="num">Precio</th><th>Por qué está aquí</th><th class="num">Puntaje</th><th>Cuidado con</th></tr></thead><tbody>` +
+      o.map((r, i) => `<tr>
+        <td class="rank">${i + 1}</td>
+        <td class="tk"><b>${esc(r.ticker)}</b><div class="nm">${esc(r.nombre)}</div><div class="nm">${esc(r.sector)} · ${cap(r.cap_mercado, monedas[p])}</div></td>
+        <td>${spark(r.serie_1a, 90, 28, "minispark")}</td>
+        <td class="num">${num(r.precio)}<div class="nm ${cls(r.ret_1d)}" style="font-size:11px">${pct(r.ret_1d)} hoy</div></td>
+        <td style="max-width:360px">${(r.razones || []).map(x => `<span class="razon">${esc(x)}</span>`).join("")}${contexto(p, r)}</td>
+        <td class="num"><b style="font-size:18px">${Math.round(r.oportunidad)}</b><div class="nm" style="font-size:11px">calidad ${Math.round(r.o_calidad)} · caída ${Math.round(r.o_caida)} · estab ${Math.round(r.o_estabiliza)} · valor ${Math.round(r.o_valoracion)}${r.o_alertas ? " · alertas " + Math.round(r.o_alertas) : ""}</div></td>
+        <td>${(r.alertas || []).map(a => `<span class="chip al">${esc(a)}</span>`).join("") || '<span class="chip">sin alertas</span>'}</td>
+      </tr>`).join("") + `</tbody></table></div>
+      <p class="meta">Ranking según las reglas, no una orden de compra: la lista dice "estas son las que mejor encajan hoy"; decidir si la caída es un susto o un problema real sigue siendo el paso que haces tú leyendo la noticia y el último resultado trimestral.</p></div>`;
+  }
+  $("#oportunidades").innerHTML = h || `<div class="vacio">Sin datos.</div>`;
+}
+
+// ---------- alertas
 function filaAccion(r, pais, extraCols = "") {
   return `<tr>
-    <td class="tk"><b>${esc(r.ticker)}</b><div class="nm">${esc(r.nombre)}</div><div class="nm">${esc(r.sector)}</div></td>
+    <td class="tk"><b>${esc(r.ticker)}</b><div class="nm">${esc(r.nombre)}</div><div class="nm">${esc(r.sector)}</div>${contexto(pais, r)}</td>
     <td>${spark(r.serie_1a, 90, 28, "minispark")}</td>
     <td class="num">${num(r.precio)}</td>
     <td class="num ${cls(r.ret_1d)}">${pct(r.ret_1d)}</td>
@@ -190,7 +254,7 @@ for (const p of Object.keys(M)) {
   const chips = r => [r.alerta_susto ? '<span class="chip susto">susto</span>' : "", r.alerta_rebote ? '<span class="chip rebote">rebote</span>' : ""].join("");
   nuHtml += `<details ${p === "BR" ? "open" : ""}><summary>${nombres[p]} · ${n.length} empresas (de ${m.n_solidas} sólidas en un universo de ${m.n_universo})</summary>
     <div class="wrap"><table><thead><tr>${thBase}<th>Alertas</th></tr></thead><tbody>${n.map(r => filaAccion(r, p, `<td>${chips(r) || ""}</td>`)).join("")}</tbody></table></div>
-    <p class="meta">Filtro de solidez: tamaño ≥ mínimo del país, ROE ≥ ${(D.config.nucleo_roe_min * 100).toFixed(0)}%, utilidades trimestrales no peor que ${(D.config.nucleo_utilidades_min * 100).toFixed(0)}% interanual, deuda neta/EBITDA ≤ ${D.config.nucleo_deuda_ebitda_max} (bancos exentos), flujo de caja libre ≥ 0. Motivos de exclusión más frecuentes: ${Object.entries(m.excluidas_motivos || {}).map(([k, v]) => `${k} (${v})`).join(", ")}.</p></details>`;
+    <p class="meta">Filtro de solidez: tamaño ≥ mínimo del país, ROE ≥ ${(D.config.nucleo_roe_min * 100).toFixed(0)}%, margen operativo positivo, utilidades trimestrales no peor que ${(D.config.nucleo_utilidades_min * 100).toFixed(0)}% interanual, deuda neta/EBITDA ≤ ${D.config.nucleo_deuda_ebitda_max} y flujo de caja libre ≥ 0 (bancos exentos de estas tres), y precio de hoy ≥ precio de hace 3 años. Motivos de exclusión más frecuentes: ${Object.entries(m.excluidas_motivos || {}).map(([k, v]) => `${k} (${v})`).join(", ")}.</p></details>`;
 }
 $("#nucleo").innerHTML = nuHtml || `<div class="vacio">Sin datos.</div>`;
 
@@ -245,6 +309,7 @@ renderOps();
 
 // ---------- pie
 $("#foot").innerHTML = `<b>Glosario.</b> vs máx 52s: caída desde el máximo de 52 semanas · 5 d / 1 m: retorno en 5 días hábiles / 1 mes · Tamaño: capitalización de mercado (valor total en bolsa) · ROE: retorno sobre patrimonio · Utilid.: crecimiento interanual de utilidades del último trimestre · P/E: precio sobre ganancia por acción (actual / esperado) · Núcleo de calidad: las ${D.config.nucleo_n.BR} (Brasil) y ${D.config.nucleo_n.US} (USA) empresas más grandes que pasan el filtro de solidez.<br>
+<b>Noticias y hechos oficiales.</b> Para las empresas destacadas (Top, sustos, ofertas profundas): titulares de Yahoo Finance; comunicados oficiales de la CVM (Brasil: fatos relevantes, comunicados ao mercado, avisos aos acionistas, datos abiertos IPE) y de la SEC (USA: 8-K, 10-Q, 10-K, EDGAR) de los últimos 15 días; calendario de resultados y último dividendo de Yahoo. Los rumores no se incluyen a propósito.<br>
 <b>Fuentes.</b> Precios y fundamentales: Yahoo Finance vía yfinance (fundamentales se refrescan cada ${D.config.fund_dias_validez} días). USD/COP: TRM oficial (Superfinanciera vía datos.gov.co). Selic e IPCA: Banco Central do Brasil (SGS). Tesouro IPCA+: Tesouro Transparente (CSV oficial diario). Universo: carteira teórica del Ibovespa (B3) y constituyentes del S&amp;P 500.<br>
 <b>Límites.</b> Los fundamentales de Yahoo para empresas brasileñas a veces vienen incompletos o desactualizados; antes de operar, confirmar en el sitio de RI de la empresa. Tributación: ventas de acciones en Brasil por encima de R$ 20.000/mes pagan IR (DARF a cargo del inversor); como residente fiscal colombiano, consultar al contador. ${esc(D.aviso)}`;
 </script>

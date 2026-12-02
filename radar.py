@@ -30,6 +30,7 @@ import requests
 import yfinance as yf
 
 import screener as S
+import noticias as N
 
 BASE = Path(__file__).resolve().parent
 DATA = BASE / "data"
@@ -43,6 +44,17 @@ CFG = {
     "nucleo_roe_min": 0.10,
     "nucleo_utilidades_min": -0.20,     # crecimiento de utilidades trimestrales no peor que -20%
     "nucleo_deuda_ebitda_max": 4.0,
+    "nucleo_trayectoria_min": 0.0,      # precio de hoy ≥ precio de hace 3 años (sostenida en el tiempo)
+    "nucleo_margen_min": 0.0,           # margen operativo positivo (genera utilidades); bancos exentos
+    # Oportunidades (Top 10)
+    "oport_n": 10,
+    "oport_ret_5d": -0.05,              # bajada repentina: ≤ -5% en 5 días hábiles, o...
+    "oport_ret_1m": -0.08,              # ...≤ -8% en un mes, o...
+    "oport_dd_52s": -0.15,              # ...≥ 15% bajo el máximo de 52 semanas y ≥ 10 pts peor que el índice
+    "oport_dd_rel": -0.10,
+    "oport_puntaje_min": 40,
+    # Noticias
+    "noticias_max": 40,                 # empresas por país con contexto de noticias por corrida
     # Alertas
     "susto_ret_5d": -0.08,              # caída ≥ 8% en 5 días hábiles
     "susto_ret_1d": -0.05,              # o ≥ 5% en un día
@@ -275,9 +287,15 @@ def refrescar_fundamentales(tickers_yf: list[str], cache: dict, rapido: bool) ->
     return cache
 
 
-def es_solida(fnd: dict, pais: str) -> tuple[bool, list[str]]:
+def es_solida(fnd: dict, pais: str, m: dict | None = None) -> tuple[bool, list[str]]:
+    """Reglas de solidez. Devuelve (pasa, motivos por los que no pasa)."""
     cfg = S.CONFIG[pais]
     motivos = []
+    if m is not None and m.get("ret_3a") is not None and m["ret_3a"] < CFG["nucleo_trayectoria_min"]:
+        motivos.append("trayectoria 3 años")
+    mo = fnd.get("margen_operativo")
+    if fnd.get("sector") not in S.SECTORES_FINANCIEROS and mo is not None and mo <= CFG["nucleo_margen_min"]:
+        motivos.append("margen")
     cap = fnd.get("cap_mercado") or 0
     if cap < cfg["cap_minima"]:
         motivos.append("tamaño")
@@ -295,6 +313,86 @@ def es_solida(fnd: dict, pais: str) -> tuple[bool, list[str]]:
     if not fin and fcf is not None and fcf < 0:
         motivos.append("caja")
     return (len(motivos) == 0, motivos)
+
+
+def clip(x, lo=0.0, hi=1.0):
+    return max(lo, min(hi, x))
+
+
+def reglas(pais: str) -> list[dict]:
+    """Las reglas de inversión tal como las aplica el código, para mostrarlas en la página."""
+    cfg = S.CONFIG[pais]
+    mon = cfg["moneda"]
+    return [
+        {"regla": "Empresa sólida y grande", "como": f"Capitalización de mercado ≥ {cfg['cap_minima'] / 1e9:,.0f} mil millones {mon}; deuda neta/EBITDA ≤ {CFG['nucleo_deuda_ebitda_max']:.0f} y flujo de caja libre ≥ 0 (bancos y aseguradoras exentos de estas dos)."},
+        {"regla": "Genera utilidades", "como": f"ROE ≥ {CFG['nucleo_roe_min']:.0%}, margen operativo positivo y utilidades trimestrales que no caigan más de {abs(CFG['nucleo_utilidades_min']):.0%} interanual."},
+        {"regla": "Sostenida en el tiempo", "como": "Precio de hoy no inferior al de hace 3 años (la acción ha creado valor en el ciclo largo, no solo en el último rally)."},
+        {"regla": "Bajada repentina", "como": f"Cayó ≥ {abs(CFG['oport_ret_5d']):.0%} en 5 días hábiles, o ≥ {abs(CFG['oport_ret_1m']):.0%} en un mes, o está ≥ {abs(CFG['oport_dd_52s']):.0%} bajo su máximo de 52 semanas y ≥ {abs(CFG['oport_dd_rel']):.0%} peor que su índice."},
+        {"regla": "Sin señales de deterioro", "como": "Se restan puntos por cada alerta de value trap: ROE bajo, deuda alta, caja negativa, ingresos o utilidades cayendo, nuevos mínimos, −50% en 12 meses."},
+        {"regla": "Lo que la herramienta NO hace", "como": "No lee noticias ni resultados: antes de entrar hay que confirmar que la caída es un susto y no un cambio en el negocio. Y no es asesoría financiera."},
+    ]
+
+
+def oportunidades(sol: pd.DataFrame, pais: str) -> pd.DataFrame:
+    """Puntúa 0–100 las empresas sólidas con bajada repentina. Devuelve ordenadas de mayor a menor."""
+    if sol.empty:
+        return sol
+    cfg = S.CONFIG[pais]
+    g = lambda r, k: r.get(k) if r.get(k) is not None and not (isinstance(r.get(k), float) and math.isnan(r.get(k))) else None
+    filas = []
+    for _, r0 in sol.iterrows():
+        r = r0.to_dict()
+        r5, r1m, dd, ddr = g(r, "ret_5d") or 0, g(r, "ret_1m") or 0, g(r, "drawdown_52s") or 0, g(r, "drawdown_relativo") or 0
+        bajada = (r5 <= CFG["oport_ret_5d"]) or (r1m <= CFG["oport_ret_1m"]) or (dd <= CFG["oport_dd_52s"] and ddr <= CFG["oport_dd_rel"])
+        if not bajada:
+            continue
+        razones = []
+        # Calidad (0–40)
+        cap = g(r, "cap_mercado") or 0
+        q = 10 * clip((cap - cfg["cap_minima"]) / (cfg["cap_grande"] - cfg["cap_minima"]))
+        roe = g(r, "roe") or 0
+        q += 10 * clip((roe - 0.10) / 0.20)
+        cu = g(r, "crecimiento_utilidades")
+        q += 10 * clip(((cu if cu is not None else 0) + 0.20) / 0.40)
+        r3 = g(r, "ret_3a")
+        q += 10 * clip((r3 if r3 is not None else 0) / 0.50)
+        razones.append(f"ROE {roe:.0%}")
+        if cu is not None:
+            razones.append(f"utilidades {cu:+.0%} interanual")
+        if r3 is not None:
+            razones.append(f"{r3:+.0%} en 3 años")
+        # Caída (0–35)
+        c = 10 * clip((-r5 - 0.05) / 0.10) + 10 * clip((-r1m - 0.05) / 0.15) + 15 * clip((-ddr - 0.05) / 0.25)
+        if r5 <= CFG["oport_ret_5d"]:
+            razones.append(f"{r5:+.0%} en 5 días")
+        if r1m <= CFG["oport_ret_1m"]:
+            razones.append(f"{r1m:+.0%} en 1 mes")
+        razones.append(f"{dd:+.0%} vs máx 52s ({ddr:+.0%} vs índice)")
+        # Estabilización (0–15)
+        e = 7 * bool(r.get("sin_nuevo_minimo")) + 4 * bool(r.get("sobre_sma50")) + 4 * ((g(r, "ret_1d") or 0) > 0)
+        # Valoración (0–10)
+        v = 0.0
+        pa, pf = g(r, "pe_actual"), g(r, "pe_futuro")
+        if pa and pf and 0 < pf < pa:
+            v += 4
+            razones.append(f"P/E {pa:.0f} → {pf:.0f} esperado")
+        obj, px_ = g(r, "precio_objetivo_analistas"), g(r, "precio")
+        if obj and px_ and (g(r, "n_analistas") or 0) >= 5:
+            up = obj / px_ - 1
+            v += 6 * clip(up / 0.30)
+            razones.append(f"analistas: {up:+.0%} hasta su objetivo")
+        # Alertas
+        al = S.alertas(r, pais)
+        pa_ = -min(30, 6 * len(al))
+        total = round(max(0.0, q + c + e + v + pa_), 1)
+        r.update({"o_calidad": round(q, 1), "o_caida": round(c, 1), "o_estabiliza": round(e, 1), "o_valoracion": round(v, 1),
+                  "o_alertas": pa_, "oportunidad": total, "razones": razones, "alertas": al})
+        filas.append(r)
+    if not filas:
+        return pd.DataFrame()
+    out = pd.DataFrame(filas)
+    out = out[out["oportunidad"] >= CFG["oport_puntaje_min"]]
+    return out.sort_values("oportunidad", ascending=False).reset_index(drop=True)
 
 
 def nucleo_y_alertas(pais: str, cache: dict, rapido: bool) -> dict:
@@ -324,6 +422,8 @@ def nucleo_y_alertas(pais: str, cache: dict, rapido: bool) -> dict:
             "ret_1d": ret(s, 1), "ret_5d": ret(s, 5),
             "max_20d": f(s.iloc[-20:].max()), "min_20d": f(s.iloc[-20:].min()), "max_60d": f(s.iloc[-60:].max()),
             "dias_desde_min_20d": int(19 - int(np.argmin(s.iloc[-20:].values))),
+            "ret_3a": ret(s, 756) if len(s) > 756 else (ret(s, len(s) - 1) if len(s) > 500 else None),
+            "anios_datos": round(len(s) / 252, 1),
         })
         fnd = cache.get(t, {})
         m.update({k: fnd.get(k) for k in ("nombre", "sector", "industria", "cap_mercado", "roe", "margen_operativo",
@@ -333,7 +433,7 @@ def nucleo_y_alertas(pais: str, cache: dict, rapido: bool) -> dict:
         m["nombre"] = m["nombre"] or u.get("nombre") or ""
         m["sector"] = m["sector"] or u.get("sector") or ""
         m["fund_fecha"] = fnd.get("fecha")
-        m["solida"], m["motivos_no_solida"] = es_solida(fnd, pais) if fnd else (False, ["sin fundamentales"])
+        m["solida"], m["motivos_no_solida"] = es_solida(fnd, pais, m) if fnd else (False, ["sin fundamentales"])
         filas.append(m)
     df = pd.DataFrame(filas)
     print(f"  {len(df)} acciones con precios; {int(df['solida'].sum())} pasan el filtro de solidez")
@@ -373,8 +473,23 @@ def nucleo_y_alertas(pais: str, cache: dict, rapido: bool) -> dict:
     oferta = cand[(cand["puntaje"] >= CFG["oferta_puntaje_min"]) & (cand["n_alertas"] <= CFG["oferta_alertas_max"])
                   & cand["cap_mercado"].notna() & cand["roe"].notna()] if not cand.empty else cand
 
+    # --- Top oportunidades: sólidas (todas, no solo el núcleo) con bajada repentina, puntuadas
+    oport = oportunidades(df[df["solida"]].copy(), pais)
+
     print(f"  Núcleo: {len(nucleo)} · susto: {int(nucleo['alerta_susto'].sum())} · rebote: {int(nucleo['alerta_rebote'].sum())} · "
-          f"screener: {len(cand)} candidatas, {len(oferta)} ofertas profundas")
+          f"screener: {len(cand)} candidatas, {len(oferta)} ofertas profundas · oportunidades: {len(oport)}")
+
+    # --- contexto de noticias y hechos oficiales para lo destacado (Top, sustos, ofertas profundas)
+    destacadas = []
+    for d_ in (oport.head(CFG["oport_n"]) if not oport.empty else pd.DataFrame(),
+               nucleo[nucleo["alerta_susto"]], oferta if not oferta.empty else pd.DataFrame()):
+        for _, r in d_.iterrows():
+            destacadas.append({"ticker": r["ticker"], "ticker_yf": r["ticker_yf"], "nombre": r.get("nombre"), "precio": r.get("precio")})
+    try:
+        noticias = N.contexto_para(destacadas, pais, max_n=CFG["noticias_max"]) if not rapido else {"por_ticker": {}, "estado": {}}
+    except Exception as e:
+        print(f"  Noticias {pais}: error general ({e})")
+        noticias = {"por_ticker": {}, "estado": {"error": str(e)[:200]}}
 
     def limpiar(d: pd.DataFrame, cols) -> list[dict]:
         regs = []
@@ -412,6 +527,10 @@ def nucleo_y_alertas(pais: str, cache: dict, rapido: bool) -> dict:
         "screener": limpiar(cand.head(25), cols_scr) if not cand.empty else [],
         "oferta_profunda": limpiar(oferta, cols_scr) if not oferta.empty else [],
         "excluidas_motivos": df[~df["solida"]]["motivos_no_solida"].explode().value_counts().to_dict(),
+        "oportunidades": limpiar(oport.head(CFG["oport_n"]), cols_base + ["ret_3a", "o_calidad", "o_caida", "o_estabiliza", "o_valoracion", "o_alertas", "oportunidad", "razones", "alertas"]) if not oport.empty else [],
+        "n_oportunidades": int(len(oport)),
+        "reglas": reglas(pais),
+        "noticias": noticias,
     }
 
 
