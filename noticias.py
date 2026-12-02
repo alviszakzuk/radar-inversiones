@@ -201,6 +201,27 @@ def sec_mapa() -> dict:
 
 
 def sec_para_empresa(ticker: str) -> list[dict]:
+    """Primero vía Yahoo (republica los filings de EDGAR; no bloquea servidores de nube); si falla, EDGAR directo."""
+    try:
+        fl = yf.Ticker(ticker).sec_filings or []
+        out = []
+        lim = HOY - dt.timedelta(days=DIAS_COMUNICADOS)
+        for x in fl:
+            tipo = str(x.get("type") or "")
+            if tipo not in FORMULARIOS_SEC:
+                continue
+            f = _fecha(x.get("date") or x.get("epochDate"))
+            if not f or dt.date.fromisoformat(f) < lim:
+                continue
+            out.append({"tipo": f"SEC · {tipo}", "fecha": f, "asunto": str(x.get("title") or "")[:160], "url": x.get("edgarUrl")})
+        if fl:  # Yahoo respondió (aunque no haya filings recientes): no hace falta ir a EDGAR
+            return out[:6]
+    except Exception:
+        pass
+    return sec_edgar_para_empresa(ticker)
+
+
+def sec_edgar_para_empresa(ticker: str) -> list[dict]:
     mapa = sec_mapa()
     cik = mapa.get(ticker.upper().replace("-", "")) or mapa.get(ticker.upper().replace("-", "."))
     if cik is None:
@@ -267,4 +288,4 @@ def contexto_para(filas: list[dict], pais: str, max_n: int = 40) -> dict:
     print(f"  Noticias {pais}: {len(out)} empresas · con titulares {estado['yahoo']} · comunicados oficiales {estado['comunicados']}"
           + (f" · fuente oficial con error: {estado['error_fuente_oficial']}" if estado["error_fuente_oficial"] else ""))
     return {"por_ticker": out, "estado": estado, "fuente_oficial": "CVM — documentos IPE (fatos relevantes, comunicados ao mercado, avisos aos acionistas)" if pais == "BR"
-            else "SEC EDGAR — formularios 8-K, 10-Q, 10-K", "ventana_dias": DIAS_COMUNICADOS}
+            else "SEC EDGAR — formularios 8-K, 10-Q, 10-K (vía Yahoo Finance; respaldo EDGAR directo)", "ventana_dias": DIAS_COMUNICADOS}
