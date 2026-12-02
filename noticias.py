@@ -27,7 +27,9 @@ HOY = dt.date.today()
 DIAS_COMUNICADOS = 15      # ventana para fatos relevantes / 8-K
 DIAS_EXDIV = 12            # ventana para marcar "ex-dividendo reciente"
 MAX_TITULARES = 6
-UA = {"User-Agent": "radar-inversiones (uso personal, github.com/alviszakzuk/radar-inversiones)"}
+UA = {"User-Agent": "radar-inversiones alviszakzuk@users.noreply.github.com", "Accept-Encoding": "gzip, deflate"}
+UA_SEC = {"User-Agent": "radar-inversiones alviszakzuk@users.noreply.github.com", "Accept-Encoding": "gzip, deflate", "Host": "www.sec.gov"}
+DIAS_TITULARES = 30
 
 CATEGORIAS_CVM = ("Fato Relevante", "Comunicado ao Mercado", "Aviso aos Acionistas")
 FORMULARIOS_SEC = ("8-K", "8-K/A", "10-Q", "10-K", "6-K")
@@ -82,7 +84,10 @@ def yahoo_contexto(ticker_yf: str, precio: float | None) -> dict:
             url = (c.get("canonicalUrl") or {}).get("url") or (c.get("clickThroughUrl") or {}).get("url") or it.get("link")
             fuente = (c.get("provider") or {}).get("displayName") or it.get("publisher") or ""
             fecha = c.get("pubDate") or c.get("displayTime") or it.get("providerPublishTime")
-            out["titulares"].append({"titulo": titulo, "fuente": fuente, "fecha": _fecha(fecha), "url": url})
+            f_ = _fecha(fecha)
+            if f_ and (HOY - dt.date.fromisoformat(f_)).days > DIAS_TITULARES:
+                continue  # Yahoo a veces devuelve notas viejas o de otra empresa
+            out["titulares"].append({"titulo": titulo, "fuente": fuente, "fecha": f_, "url": url})
             if len(out["titulares"]) >= MAX_TITULARES:
                 break
     except Exception as e:
@@ -176,7 +181,8 @@ def cvm_para_empresa(nombre_empresa: str) -> list[dict]:
             return []
     sel = df[mask].sort_values("data", ascending=False).head(6)
     return [{"tipo": f"CVM · {r['categoria']}" + (f" · {r['tipo']}" if isinstance(r.get("tipo"), str) and r.get("tipo").strip() else ""), "fecha": r["data"].isoformat() if r["data"] else None,
-             "asunto": (r.get("assunto") or "")[:160], "url": r.get("link"), "empresa": r["nome"]} for _, r in sel.iterrows()]
+             "asunto": (r.get("assunto") if isinstance(r.get("assunto"), str) else "")[:160],
+             "url": r.get("link") if isinstance(r.get("link"), str) else None, "empresa": r["nome"]} for _, r in sel.iterrows()]
 
 
 # ---------------------------------------------------------------------------
@@ -188,7 +194,7 @@ _SEC_MAP: dict | None = None
 def sec_mapa() -> dict:
     global _SEC_MAP
     if _SEC_MAP is None:
-        r = requests.get("https://www.sec.gov/files/company_tickers.json", timeout=30, headers=UA)
+        r = requests.get("https://www.sec.gov/files/company_tickers.json", timeout=30, headers=UA_SEC)
         r.raise_for_status()
         _SEC_MAP = {v["ticker"].upper(): int(v["cik_str"]) for v in r.json().values()}
     return _SEC_MAP
@@ -199,7 +205,7 @@ def sec_para_empresa(ticker: str) -> list[dict]:
     cik = mapa.get(ticker.upper().replace("-", "")) or mapa.get(ticker.upper().replace("-", "."))
     if cik is None:
         return []
-    r = requests.get(f"https://data.sec.gov/submissions/CIK{cik:010d}.json", timeout=30, headers=UA)
+    r = requests.get(f"https://data.sec.gov/submissions/CIK{cik:010d}.json", timeout=30, headers={**UA_SEC, "Host": "data.sec.gov"})
     r.raise_for_status()
     rec = r.json().get("filings", {}).get("recent", {})
     out = []

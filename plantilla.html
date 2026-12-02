@@ -69,7 +69,7 @@ button{cursor:pointer;background:var(--acc);color:#fff;border-color:var(--acc)}b
 <h2>Reglas de inversión <small>lo que la herramienta busca, tal como está programado</small></h2>
 <div id="reglas"></div>
 
-<h2>Top oportunidades de hoy <small>empresas sólidas con bajada repentina, ordenadas por puntaje</small></h2>
+<h2>Top oportunidades de hoy <small>empresas sólidas con bajada repentina · A: con regla de estabilidad · B: sin ella</small></h2>
 <div id="oportunidades"></div>
 
 <h2>Alertas de hoy <small>sobre el núcleo de calidad</small></h2>
@@ -187,26 +187,31 @@ function contexto(p, r) {
   </details>`;
 }
 
-// ---------- top oportunidades
+// ---------- top oportunidades (dos listas: con y sin regla de estabilidad)
 {
+  const tablaTop = (p, o) => `<div class="wrap"><table><thead><tr><th>#</th><th>Acción</th><th>1 a</th><th class="num">Precio</th><th>Por qué está aquí</th><th class="num">Puntaje</th><th>Cuidado con</th></tr></thead><tbody>` +
+    o.map((r, i) => `<tr>
+      <td class="rank">${i + 1}</td>
+      <td class="tk"><b>${esc(r.ticker)}</b> ${r.estable ? '<span class="chip rebote">estable</span>' : '<span class="chip susto">volátil</span>'}<div class="nm">${esc(r.nombre)}</div><div class="nm">${esc(r.sector)} · ${cap(r.cap_mercado, monedas[p])}</div></td>
+      <td>${spark(r.serie_1a, 90, 28, "minispark")}</td>
+      <td class="num">${num(r.precio)}<div class="nm ${cls(r.ret_1d)}" style="font-size:11px">${pct(r.ret_1d)} hoy</div></td>
+      <td style="max-width:360px">${(r.razones || []).map(x => `<span class="razon">${esc(x)}</span>`).join("")}${contexto(p, r)}</td>
+      <td class="num"><b style="font-size:18px">${Math.round(r.oportunidad)}</b><div class="nm" style="font-size:11px">calidad ${Math.round(r.o_calidad)} · caída ${Math.round(r.o_caida)} · estab ${Math.round(r.o_estabiliza)} · valor ${Math.round(r.o_valoracion)}${r.o_alertas ? " · alertas " + Math.round(r.o_alertas) : ""}</div></td>
+      <td>${(r.alertas || []).map(a => `<span class="chip al">${esc(a)}</span>`).join("") || '<span class="chip">sin alertas</span>'}</td>
+    </tr>`).join("") + `</tbody></table></div>`;
   let h = "";
   for (const p of Object.keys(M)) {
     const m = M[p]; if (!m || m.error) continue;
-    const o = m.oportunidades || [];
-    h += `<div class="alertbox top"><h3>${nombres[p]} <span class="chip oferta">${m.n_oportunidades ?? o.length} cumplen las reglas · se muestran ${o.length}</span></h3>`;
-    if (!o.length) { h += `<p class="vacio">Hoy ninguna empresa sólida de ${nombres[p]} tiene una bajada repentina que supere el umbral. Eso también es información: no hay prisa.</p></div>`; continue; }
-    h += `<div class="wrap"><table><thead><tr><th>#</th><th>Acción</th><th>1 a</th><th class="num">Precio</th><th>Por qué está aquí</th><th class="num">Puntaje</th><th>Cuidado con</th></tr></thead><tbody>` +
-      o.map((r, i) => `<tr>
-        <td class="rank">${i + 1}</td>
-        <td class="tk"><b>${esc(r.ticker)}</b><div class="nm">${esc(r.nombre)}</div><div class="nm">${esc(r.sector)} · ${cap(r.cap_mercado, monedas[p])}</div></td>
-        <td>${spark(r.serie_1a, 90, 28, "minispark")}</td>
-        <td class="num">${num(r.precio)}<div class="nm ${cls(r.ret_1d)}" style="font-size:11px">${pct(r.ret_1d)} hoy</div></td>
-        <td style="max-width:360px">${(r.razones || []).map(x => `<span class="razon">${esc(x)}</span>`).join("")}${contexto(p, r)}</td>
-        <td class="num"><b style="font-size:18px">${Math.round(r.oportunidad)}</b><div class="nm" style="font-size:11px">calidad ${Math.round(r.o_calidad)} · caída ${Math.round(r.o_caida)} · estab ${Math.round(r.o_estabiliza)} · valor ${Math.round(r.o_valoracion)}${r.o_alertas ? " · alertas " + Math.round(r.o_alertas) : ""}</div></td>
-        <td>${(r.alertas || []).map(a => `<span class="chip al">${esc(a)}</span>`).join("") || '<span class="chip">sin alertas</span>'}</td>
-      </tr>`).join("") + `</tbody></table></div>
-      <p class="meta">Ranking según las reglas, no una orden de compra: la lista dice "estas son las que mejor encajan hoy"; decidir si la caída es un susto o un problema real sigue siendo el paso que haces tú leyendo la noticia y el último resultado trimestral.</p></div>`;
+    const todas = m.oportunidades || [], est = m.oportunidades_estables || [];
+    const vc = m.vol_corte != null ? pct(m.vol_corte, 0).replace("+", "") : "—";
+    h += `<div class="alertbox top"><h3>${nombres[p]} · A. Con regla de estabilidad <span class="chip rebote">${m.n_oportunidades_estables ?? est.length} cumplen · se muestran ${est.length}</span></h3>
+      <p>Empresas sólidas con bajada repentina <b>y</b> volatilidad anual por debajo de la mediana de su mercado (${vc}). Perfil "empresa tranquila que se asustó": para ellas una caída así es inusual.</p>` +
+      (est.length ? tablaTop(p, est) : `<div class="vacio">Hoy ninguna empresa estable de ${nombres[p]} tiene una bajada repentina. No hay prisa.</div>`) + `</div>`;
+    h += `<div class="alertbox"><h3>${nombres[p]} · B. Sin regla de estabilidad <span class="chip oferta">${m.n_oportunidades ?? todas.length} cumplen · se muestran ${todas.length}</span></h3>
+      <p>Las mismas reglas sin el filtro de volatilidad. Incluye empresas de alto vuelo que corrigieron: más opciones, más riesgo de que la caída sea el inicio de algo mayor. Cada fila indica si es estable o volátil.</p>` +
+      (todas.length ? tablaTop(p, todas) : `<div class="vacio">Ninguna hoy.</div>`) + `</div>`;
   }
+  h += `<p class="meta">Ranking según las reglas, no una orden de compra: decidir si la caída es un susto o un problema real sigue siendo el paso que haces tú leyendo la noticia y el último resultado trimestral.</p>`;
   $("#oportunidades").innerHTML = h || `<div class="vacio">Sin datos.</div>`;
 }
 
