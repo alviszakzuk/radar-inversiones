@@ -66,6 +66,11 @@ body.simple section.full{display:none}body.simple .foot{display:none}
 <div class="btns"><button class="sec" id="modo">Ver todo (modo completo)</button></div>
 </section>
 
+<section id="cripto-sec">
+<h2>Cripto <small>sección aparte: naturaleza distinta, solo precio, sin reglas de empresa</small></h2>
+<div class="grid" id="cripto"></div>
+</section>
+
 <section class="full">
 <h2>Tipos de cambio <small>1 año</small></h2>
 <div class="grid" id="fx"></div>
@@ -341,6 +346,32 @@ function renderOps() {
 }
 renderOps();
 
+
+
+// ---------- cripto
+{
+  const C = D.cripto || {};
+  const act = C.activos || {};
+  let h = "";
+  for (const k of ["BTC", "BTCBRL", "ETH"]) {
+    const o = act[k]; if (!o) continue;
+    if (o.error) { h += `<div class="card"><div class="t">${esc(o.nombre)}</div><div class="vacio">sin datos</div></div>`; continue; }
+    const fmt = v => (o.moneda || "") + " " + num(v, v < 100 ? 2 : 0);
+    const estado = o.susto && !o.piso ? '<span class="chip susto">caída fuerte en curso: sin piso aún</span>' : o.susto && o.piso ? '<span class="chip oferta">caída fuerte · ' + o.dias_desde_min_20d + ' días sin nuevo mínimo</span>' : o.piso && (o.vs_max_60d || 0) <= -0.15 ? '<span class="chip rebote">rebotando desde el mínimo (' + pct(o.desde_min_20d) + ')</span>' : '<span class="chip">sin señal</span>';
+    const tarjeta = cardSerie({ ...o, nombre: o.nombre, unidad: `${esc(o.ticker)} · volatilidad anual ${pct(o.vol_1a, 0).replace("+", "")}` }, fmt,
+      `<span>5 d <b class="${cls(o.ret_5d)}">${pct(o.ret_5d)}</b></span><span>vs máx 1 a <b class="${cls(o.vs_max_1a)}">${pct(o.vs_max_1a, 0)}</b></span><span>vs máx histórico <b class="${cls(o.vs_max_hist)}">${pct(o.vs_max_hist, 0)}</b></span>`);
+    const nota = `<div style="margin-top:8px;font-size:13px">${estado}<div class="u" style="margin-top:4px">desde mínimo de 20 d: <b class="${cls(o.desde_min_20d)}">${pct(o.desde_min_20d)}</b> · mínimo hace ${o.dias_desde_min_20d} d</div></div>`;
+    h += tarjeta.replace(/<\/div>\s*$/, nota + "</div>");
+  }
+  const cc = C.config || {};
+  h += `<div class="card" style="font-size:13px;color:var(--mut)"><div class="t">Cómo leerlo (reglas propias de esta sección)</div>
+    <p style="margin:6px 0"><b>Caída fuerte</b>: ≤ ${Math.abs((cc.susto_5d || -0.15) * 100).toFixed(0)}% en 5 días o ≤ ${Math.abs((cc.susto_1d || -0.08) * 100).toFixed(0)}% en un día (umbrales más anchos que en acciones porque la volatilidad es 3–4 veces mayor).</p>
+    <p style="margin:6px 0"><b>Piso</b>: al menos ${cc.dias_piso || 3} días sin nuevo mínimo de 20 días. Comprar antes del piso es comprar el cuchillo en el aire.</p>
+    <p style="margin:6px 0"><b>Lo que no se puede saber</b>: si la caída es un susto o algo real. No hay utilidades ni balance que lo digan. Por eso aquí no hay Top ni puntaje: solo tamaño pequeño y regla de salida escrita antes.</p>
+    <p style="margin:6px 0"><b>Tu regla</b>: Bitcoin máximo ${((cc.tope_portafolio || 0.03) * 100).toFixed(0)}% del portafolio total. Cotiza 7 días; esta página ve el cierre del último día.</p>
+    <p style="margin:6px 0">${esc(C.fuente || "")}</p></div>`;
+  $("#cripto").innerHTML = h || `<div class="vacio">Sin datos de cripto hoy (${esc(C.error || "")}).</div>`;
+}
 
 // ---------- vista simple ("Hoy")
 {

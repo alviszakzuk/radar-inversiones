@@ -194,6 +194,45 @@ def indices() -> dict:
 
 
 # ---------------------------------------------------------------------------
+# 2b. Cripto (sección aparte: sin fundamentales, solo precio)
+# ---------------------------------------------------------------------------
+CRIPTO = [("BTC", "Bitcoin", "BTC-USD", "US$"), ("BTCBRL", "Bitcoin en reales", "BTC-BRL", "R$"), ("ETH", "Ethereum", "ETH-USD", "US$")]
+CFG_CRIPTO = {"susto_5d": -0.15, "susto_1d": -0.08, "dias_piso": 3, "tope_portafolio": 0.03}
+
+
+def cripto() -> dict:
+    """Bitcoin y Ethereum: caída, rango anual y señal de piso. Cotizan 7 días: la corrida de lunes a viernes ve el último cierre diario."""
+    print("Cripto...")
+    px = descargar([t for _, _, t, _ in CRIPTO], "2y")
+    out = {"config": CFG_CRIPTO, "activos": {}, "fuente": "Yahoo Finance (BTC-USD, BTC-BRL, ETH-USD), cierre diario UTC",
+           "aviso": "Naturaleza distinta a las acciones: no hay utilidades ni balance, así que no se puede distinguir un 'susto' de un cambio real. Solo precio."}
+    if px.empty:
+        out["error"] = "sin datos"
+        return out
+    for clave, nombre, t, mon in CRIPTO:
+        if t not in px or px[t].dropna().shape[0] < 60:
+            out["activos"][clave] = {"nombre": nombre, "error": "sin datos"}
+            continue
+        s = px[t].dropna()
+        r = resumen_serie(s)
+        v20 = s.iloc[-20:]
+        i_min = int(np.argmin(v20.values))
+        dias_desde_min = 19 - i_min
+        min20 = float(v20.min())
+        max60 = float(s.iloc[-60:].max())
+        r.update({
+            "nombre": nombre, "moneda": mon, "ticker": t,
+            "vs_max_60d": f(s.iloc[-1] / max60 - 1), "desde_min_20d": f(s.iloc[-1] / min20 - 1), "dias_desde_min_20d": dias_desde_min,
+            "vol_1a": f(np.log(s.iloc[-252:]).diff().dropna().std() * np.sqrt(252)),
+            "susto": bool((r.get("ret_5d") or 0) <= CFG_CRIPTO["susto_5d"] or (r.get("ret_1d") or 0) <= CFG_CRIPTO["susto_1d"]),
+            "piso": bool(dias_desde_min >= CFG_CRIPTO["dias_piso"] and s.iloc[-1] > min20),
+            "max_hist": f(s.max()), "vs_max_hist": f(s.iloc[-1] / s.max() - 1),
+        })
+        out["activos"][clave] = r
+    return out
+
+
+# ---------------------------------------------------------------------------
 # 3. Tasas (BCB + Tesouro Direto)
 # ---------------------------------------------------------------------------
 def bcb_sgs(codigo: int, n=1):
@@ -578,6 +617,10 @@ def main():
     t0 = time.time()
     fx = tipos_de_cambio()
     ind = indices()
+    try:
+        cri = cripto()
+    except Exception as e:
+        cri = {"error": str(e)}
     tas = tasas()
     cache = cargar_cache()
     paises = ["BR", "US"] if args.country == "ALL" else [args.country]
@@ -589,7 +632,7 @@ def main():
         "generado_brt": (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=3)).strftime("%d/%m/%Y %H:%M"),
         "config": CFG,
         "config_screener": {k: v for k, v in S.CONFIG.items() if not isinstance(v, dict)},
-        "fx": fx, "indices": ind, "tasas": tas, "mercados": mercados,
+        "fx": fx, "indices": ind, "tasas": tas, "cripto": cri, "mercados": mercados,
         "aviso": "Información para decidir, no asesoría financiera certificada ni recomendación de compra o venta.",
     }
     (DOCS / "data.json").write_text(json.dumps(data, ensure_ascii=False, default=str))
